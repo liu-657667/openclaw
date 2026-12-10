@@ -4,6 +4,8 @@ import { isLegacyAuditMigrationBackupPath } from "./backup-audit-paths.js";
 // These live-mutation paths are transient or have durable equivalents in state;
 // archiving their changing bytes would race the size captured by the tar header.
 const CHROMIUM_SINGLETON_FILES = new Set(["SingletonCookie", "SingletonLock", "SingletonSocket"]);
+const CHROMIUM_PROFILE_CACHES = new Set(["Cache", "Code Cache", "GPUCache"]);
+const CHROMIUM_PROFILE_DIRECTORY = /^(?:Default|Profile [0-9]+|Guest Profile|System Profile)$/u;
 const VOLATILE_DIRECTORY_RULES = [
   // Older installs keep the obsolete Control UI cache until Doctor removes it.
   [["sandbox/skills-workspaces", "cache/control-ui-assets", "tmp/plugin-captures"], undefined],
@@ -81,12 +83,17 @@ export function isVolatileBackupPath(absolutePath: string, plan: VolatileFilterP
       return true;
     }
     const browserParts = relativePathParts(filePosix, path.posix.join(stateDirPosix, "browser"));
-    if (
-      browserParts.length === 3 &&
-      browserParts[1] === "user-data" &&
-      CHROMIUM_SINGLETON_FILES.has(browserParts[2] ?? "")
-    ) {
-      return true;
+    if (browserParts[1] === "user-data") {
+      const userDataEntry = browserParts[2] ?? "";
+      const profileEntry = browserParts[3] ?? "";
+      if (
+        (browserParts.length === 3 && CHROMIUM_SINGLETON_FILES.has(userDataEntry)) ||
+        userDataEntry === "GPUCache" ||
+        (CHROMIUM_PROFILE_DIRECTORY.test(userDataEntry) &&
+          CHROMIUM_PROFILE_CACHES.has(profileEntry))
+      ) {
+        return true;
+      }
     }
 
     for (const [directories, extensions] of VOLATILE_DIRECTORY_RULES) {

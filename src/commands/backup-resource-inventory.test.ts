@@ -52,3 +52,25 @@ it.each(["plan", "inventory"] as const)(
     });
   },
 );
+
+it("keeps an explicitly owned browser cache descendant reachable", async () => {
+  await withTempDir("backup-resource-browser-", async (root) => {
+    const stateDir = await fs.realpath(root);
+    const cacheDir = path.join(stateDir, "browser", "managed", "user-data", "Default", "Cache");
+    const workspace = path.join(cacheDir, "workspace");
+    await fs.mkdir(workspace, { recursive: true });
+    const resources = await createBackupResourcePlan({
+      stateDir,
+      configPaths: [],
+      oauthDirs: [],
+      workspaceDirs: [workspace],
+      excludedWorkspaceDirs: [],
+      agentRoots: [],
+      pluginResources: [],
+      pluginRoots: [],
+    });
+    expect(resources.isVolatile(cacheDir)).toBe(false);
+    expect(resources.isVolatile(path.join(workspace, "durable.txt"))).toBe(false);
+    expect(resources.isVolatile(path.join(cacheDir, "unowned-cache-entry"))).toBe(true);
+  });
+});

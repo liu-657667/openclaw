@@ -14,6 +14,7 @@ import {
 import { buildBackupArchivePath } from "../infra/backup-archive-path-policy.js";
 import * as lifecycleWriteCustody from "../infra/lifecycle-write-custody.js";
 import { readLifecycleWriteCustody } from "../infra/lifecycle-write-custody.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import {
   CommandProcessCleanupError,
   hasCommandProcessCleanupError,
@@ -314,6 +315,49 @@ describe("backup commands", () => {
       }
       expect(payload).not.toContain("Backup skipped");
       expect(JSON.parse(payload)).toHaveProperty("skippedVolatileCount", 1);
+    }),
+  );
+
+  it(
+    "prunes managed browser caches from archive traversal and SQLite discovery",
+    backupCase(async () => {
+      await mockStateOnlyBackupPlan(stateDir);
+      const profile = "browser/managed/user-data/Default";
+      const cacheDb = `${profile}/Cache/entry.sqlite`;
+      const keptDb = `${profile}/Local Storage/site.sqlite`;
+      const cookie = `${profile}/Network/Cookies`;
+      const sameNameOutsideBrowser = "artifacts/Cache/keep.txt";
+      for (const file of [cacheDb, keptDb, cookie, sameNameOutsideBrowser]) {
+        const target = path.join(stateDir, file);
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        if (file.endsWith(".sqlite")) {
+          const { DatabaseSync } = requireNodeSqlite();
+          const db = new DatabaseSync(target);
+          try {
+            db.exec("CREATE TABLE fixture (value TEXT)");
+          } finally {
+            db.close();
+          }
+        } else {
+          await fs.writeFile(target, "synthetic fixture");
+        }
+      }
+      backupWalkMock.mockImplementationOnce(walkBackupTar);
+      const result = await create({
+        output: path.join(fixtureRoot, "browser-cache-test.tar.gz"),
+        json: true,
+      });
+      const entries: string[] = [];
+      await actualTar.t({
+        file: result.archivePath,
+        onReadEntry: (entry) => entries.push(entry.path),
+      });
+      expect(entries.some((entry) => entry.endsWith(`/${cacheDb}`))).toBe(false);
+      for (const file of [keptDb, cookie, sameNameOutsideBrowser]) {
+        expect(entries.some((entry) => entry.endsWith(`/${file}`))).toBe(true);
+      }
+      expect(result.warnings?.some((warning) => warning.includes("entry.sqlite"))).toBe(false);
+      expect(result.warnings?.some((warning) => warning.includes("site.sqlite"))).toBe(true);
     }),
   );
 

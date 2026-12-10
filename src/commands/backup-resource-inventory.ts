@@ -314,14 +314,15 @@ function createBackupPathPolicy({
     const candidate = path.resolve(sourcePath);
     // State-specific rules do not apply inside explicit owners. Transient names
     // apply everywhere, while selected paths and their ancestors stay reachable.
-    const ownedPath = protectedPaths.some((protectedPath) =>
-      isPathInside(protectedPath, candidate),
-    );
     return (
       (candidate !== stateDir &&
-        !protectedPaths.some((protectedPath) => isPathInside(candidate, protectedPath)) &&
-        isTransientBackupPath(candidate)) ||
-      (!ownedPath && isVolatileBackupPath(candidate, volatilePlan))
+        isTransientBackupPath(candidate) &&
+        !protectedPaths.some((protectedPath) => isPathInside(candidate, protectedPath))) ||
+      (isVolatileBackupPath(candidate, volatilePlan) &&
+        !protectedPaths.some(
+          (protectedPath) =>
+            isPathInside(protectedPath, candidate) || isPathInside(candidate, protectedPath),
+        ))
     );
   };
 
